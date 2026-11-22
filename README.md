@@ -537,13 +537,13 @@ mkdir -p terraform ansible/playbooks ansible/templates ansible/group_vars docs s
 Notes:
 
 This creates:
-Directory	Purpose
-terraform/	AWS infrastructure definitions
-ansible/playbooks/	Server configuration and deployment
-ansible/templates/	Nginx and application configuration templates
-ansible/group_vars/	Variables for server groups
-docs/	Architecture and implementation report
-screenshots/	Assignment evidence 
+Directory                                  	Purpose
+terraform/	                                AWS infrastructure definitions
+ansible/ playbooks/                         Server configuration and deployment
+ansible/templates/	                        Nginx and application configuration templates
+ansible/group_vars/	                        Variables for server gro ups
+docs/	                                      Architecture and implementation report
+screenshots/	                              Assignment evidence 
 
 -------------------------------------------------- 
 
@@ -672,66 +672,608 @@ Phase 3 – Build AWS infrastructure
 
 We'll build the infrastructure in small steps and validate each configuration.
 
+Our planned architecture:
+
+<img width="480" height="183" alt="image" src="https://github.com/user-attachments/assets/ab0cad09-980a-4d9d-949a-8bb109fc4965" />
+
+------------------------------------------------------------ 
+
+Step 1 – Create VPC configuration
+
+
+-------------------------------------------------- 
+
+What is a VPC?
+A Virtual Private Cloud is an isolated network inside AWS where we deploy our EC2 instances and control networking.
+All our application servers and database servers will live inside this network.
+
+We will create a VPC with CIDR block 10.0.0.0/16. 
+
+----------------------------------------------------
+Our VPC configuration:
+Setting                          	Value
+VPC name	                      TravelMemory-VPC
+AWS region	                    us-east-1
+IPv4 CIDR	                      10.0.0.0/16
+DNS support                    	Enabled
+DNS hostnames	                  Enabled
+
+------------------------------------------- 
+  
+Step 1.1. Create vpc.tf
+You are currently inside the terraform directory.
+
+Run:
+notepad vpc.tf
+
+If Windows asks whether to create a new file, click Yes.
+
+-------------------------- 
+
+1.2. Paste this Terraform configuration:
+   
+resource "aws_vpc" "travelmemory_vpc" {
+  cidr_block           = "10.0.0.0/16"
+  enable_dns_support    = true
+  enable_dns_hostnames = true
+
+  tags = {
+    Name        = "TravelMemory-VPC"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+}
+
+Save the file (Ctrl + S) and close Notepad.
+
+------------------------ 
+
+1.3. Verify the file exists
+   
+Run in PowerShell:
+Get-ChildItem vpc.tf
+
+Then view its content:
+Get-Content vpc.tf
+
+<img width="449" height="359" alt="image" src="https://github.com/user-attachments/assets/1d44da8f-e021-4ce3-becb-2d029f403a83" />
+
+----------------------------- 
+1.4 — Reinitialize Terraform in Windows
+Run: terraform init
+
+<img width="455" height="302" alt="image" src="https://github.com/user-attachments/assets/b59c0689-3726-4de9-8014-abf36d866d35" />
+
+---------------------------------------
+
+1.5. Validate Terraform
+Run: terraform validate
+
+<img width="501" height="71" alt="image" src="https://github.com/user-attachments/assets/eee75759-9f73-4a8e-ab44-400cb8fbf284" />
+
+
+
+----------------------------------------
+
+Now we'll create our subnet configuration. Our VPC needs two subnets because we want to separate the public-facing application server from our database server.
+
+---------------------------------------- 
+
+Step 2 – Create public and private subnets
+
+---------------------------------------
+
+Notes:
+Why do we need two subnets?
+
+<img width="800" height="664" alt="image" src="https://github.com/user-attachments/assets/57863c46-455a-4833-8b98-0240f8a2043a" />
+
+
+
+Public subnet
+- Web server
+- Internet-facing
+- Public IP
+
+Private subnet
+- MongoDB server
+- No public IP
+- Restricted access
+
+---------------------------------------------- 
+
+Subnet	    CIDR	        Purpose
+Public	    10.0.1.0/24	  React frontend + Node.js backend
+Private	    10.0.2.0/24  	MongoDB database
+
+---------------------------------------- 
+
+Both will be inside our VPC 10.0.0.0/16.
+
+----------------------------------------------------- 
+
+2.1 Create subnets.tf
+
+Run: notepad subnets.tf
+
+Paste the following:
+
+# Public Subnet - Web/Application Server
+resource "aws_subnet" "public_subnet" {
+  vpc_id                  = aws_vpc.travelmemory_vpc.id
+  cidr_block              = "10.0.1.0/24"
+  availability_zone        = "us-east-1a"
+  map_public_ip_on_launch = true
+
+  tags = {
+    Name        = "TravelMemory-Public-Subnet"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+}
+
+# Private Subnet - Database Server
+resource "aws_subnet" "private_subnet" {
+  vpc_id                  = aws_vpc.travelmemory_vpc.id
+  cidr_block              = "10.0.2.0/24"
+  availability_zone        = "us-east-1a"
+  map_public_ip_on_launch = false
+
+  tags = {
+    Name        = "TravelMemory-Private-Subnet"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+}
+
+Save with Ctrl + S and close Notepad.
+
+---------------------------------------- 
+
+2.2 Format and validate
+Run:
+terraform fmt
+terraform validate
+
+
+<img width="485" height="112" alt="image" src="https://github.com/user-attachments/assets/58b25f4e-48b7-490a-99c3-aac57f6969d5" />
+
+------------------------------------------ 
+
+Notes:
+
+What these settings mean
+- vpc_id — associates the subnet with our VPC.
+- cidr_block — allocates its IP range.
+- availability_zone — places the subnet in a specific AWS availability zone.
+- map_public_ip_on_launch = true — automatically assigns public IPs to launched instances in the public subnet.
+- map_public_ip_on_launch = false — prevents automatic public IP assignment in the private subnet.
+We deliberately use the same availability zone for both subnets to keep this learning deployment simpler
+
+-------------------------------------------- 
+
+Step 3 – Create the Internet Gateway (IGW)
+
+---------------------------- 
+
+Notes:
+What is an Internet Gateway?
+An Internet Gateway (IGW) is the component that connects our VPC to the internet. But simply attaching an IGW doesn't automatically make a subnet public—later, we'll configure route tables to direct internet traffic through it.
+
+
+
+<img width="1774" height="887" alt="image" src="https://github.com/user-attachments/assets/74d13913-89b7-48c7-ab37-02a25a02f74a" />
+
+
+Our traffic path will eventually be:
+
+Internet ↔ Internet Gateway ↔ Public Subnet ↔ Web EC2 
+
+----------------------------------------------------- 
+
+3.1 Create igw.tf
+
+Run:
+notepad igw.tf
+
+
+Paste:
+resource "aws_internet_gateway" "travelmemory_igw" {
+  vpc_id = aws_vpc.travelmemory_vpc.id
+
+  tags = {
+    Name        = "TravelMemory-IGW"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+}
+
+Save (Ctrl + S) and close Notepad.
+
+------------------------------ 
+
+3.2 Format and validate
+Run:
+terraform fmt
+terraform validate
+
+
+<img width="502" height="91" alt="image" src="https://github.com/user-attachments/assets/96464c2e-deb8-4dce-91d0-544f679592ae" />
+
+
+--------------------------------- 
+
+Phase 3 – Step 4: Configure Route Tables
+
+-------------------------------------------- 
+
+
+-------------------------------------------- 
+
+Notes:
+What is a route table?
+A route table contains rules that determine where network traffic is sent.
+
+For example:
+- Traffic destined for our VPC stays within the VPC.
+- Traffic destined for the internet (0.0.0.0/0) can be routed through the Internet Gateway for the public subnet.
+- Private subnet internet traffic will later go through a NAT Gateway, not directly through the Internet Gateway.
+
+
+------------------------------------------------------------- 
+
+Our routing design
+Subnet	            Destination        	Target
+Public	            10.0.0.0/16        	Local VPC
+Public            	0.0.0.0/0	          Internet Gateway
+Private            	10.0.0.0/16	        Local VPC
+Private	            0.0.0.0/0           NAT Gateway (we'll add later)
+
+-------------------------------------------- 
+
+Step 4.1 — Create route-tables.tf
+
+Run: notepad route-tables.tf
+
+Paste the below:
+# Public Route Table
+resource "aws_route_table" "public_rt" {
+  vpc_id = aws_vpc.travelmemory_vpc.id
+
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.travelmemory_igw.id
+  }
+
+  tags = {
+    Name        = "TravelMemory-Public-RT"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+}
+
+# Associate Public Route Table with Public Subnet
+resource "aws_route_table_association" "public_association" {
+  subnet_id      = aws_subnet.public_subnet.id
+  route_table_id = aws_route_table.public_rt.id
+}
+
+# Private Route Table
+resource "aws_route_table" "private_rt" {
+  vpc_id = aws_vpc.travelmemory_vpc.id
+
+  tags = {
+    Name        = "TravelMemory-Private-RT"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+}
+
+# Associate Private Route Table with Private Subnet
+resource "aws_route_table_association" "private_association" {
+  subnet_id      = aws_subnet.private_subnet.id
+  route_table_id = aws_route_table.private_rt.id
+} 
+
+}
+
+
+Save and close Notepad. 
+
+  <img width="529" height="25" alt="image" src="https://github.com/user-attachments/assets/ead3f14b-80da-4637-984d-681611cf53f8" />
+
+
+================================= 
+
+Step 4.2 — Format and validate
+Run:
+terraform fmt
+terraform validate
+
+<img width="677" height="68" alt="image" src="https://github.com/user-attachments/assets/b2c6f8ea-3bdd-480c-ba85-612fe9d3631a" />
+
+----------------------------- 
+
+Notes:
+Why are we not adding the private internet route yet?
+The private subnet must not have direct access to the Internet Gateway. Later, we will create a NAT Gateway in the public subnet and add the private route:
+
+Private subnet → NAT Gateway → Internet Gateway → Internet
+
+This allows the private database server to download updates while remaining inaccessible directly from the internet.
+
+----------------------------------------------------------
+
+
+Phase 3 – Step 5: NAT Gateway
+
+----------------------------------------------------- 
+
+Notes:
+Now we need to give our private subnet outbound internet access without exposing it directly to the internet.
+
+Why do we need a NAT Gateway?
+Our private database EC2 may need internet access to:
+- Download Ubuntu updates.
+- Install MongoDB packages.
+- Download dependencies during setup.
+  
+But we don't want the database server to have a public IP or accept direct internet connections.
+
+
+----------------------------------------------------- 
+
+Our traffic flow:
+
+<img width="560" height="200" alt="image" src="https://github.com/user-attachments/assets/3d4afead-cf97-4a00-b413-2b5ca4ade1f4" />
+
+
+
+-------------------- 
+
+Notes:
+
+The NAT Gateway allows outbound connections initiated by the private EC2, but does not allow unsolicited inbound internet connections to it.
+
+Important: NAT Gateway costs
+NAT Gateways are not free-tier friendly. They charge hourly, plus data processing and public IPv4-related charges. Even when you are not actively using the application, an existing NAT Gateway can continue accruing charges.
+
+For this assignment, we will create one to satisfy the private-server outbound connectivity requirement, but we must remember to destroy it when finished.
+
+
+--------------------------------- 
+
+Step 5.1 — Create nat.tf
+
+
+Open a new file:
+
+Run:notepad nat.tf
+
+
+Paste:
+# Elastic IP for NAT Gateway
+resource "aws_eip" "nat_eip" {
+  domain = "vpc"
+
+  tags = {
+    Name        = "TravelMemory-NAT-EIP"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+}
+
+# NAT Gateway in the Public Subnet
+resource "aws_nat_gateway" "travelmemory_nat" {
+  allocation_id = aws_eip.nat_eip.id
+  subnet_id     = aws_subnet.public_subnet.id
+
+  tags = {
+    Name        = "TravelMemory-NAT-Gateway"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+
+  depends_on = [aws_internet_gateway.travelmemory_igw]
+}
+
+# Private Subnet Default Route through NAT
+resource "aws_route" "private_nat_route" {
+  route_table_id         = aws_route_table.private_rt.id
+  destination_cidr_block = "0.0.0.0/0"
+  nat_gateway_id         = aws_nat_gateway.travelmemory_nat.id
+}
+
+
+Save and close Notepad.
+
+---------------------------------- 
+
+
+Step 5.2 — Format and validate
+Run:
+terraform fmt
+terraform validate 
+
+
+<img width="511" height="101" alt="image" src="https://github.com/user-attachments/assets/220365c5-cc13-45be-bd4e-785cbe140f12" />
+
+
+--------------------------------------------------- 
+
+Phase 3 – Step 6: Create Security Groups 
+
+------------------------------------------------- 
+
+
+6.1 Understand the security design
+    We'll create two security groups.
+
+
+
+Security Group 1 — Web Server
+Public EC2 · React + Node.js + Nginx
+
+Port	          Protocol	      Source	            Purpose
+22	            TCP	            Your IP only	      SSH administration
+80	            TCP	            0.0.0.0/0	          HTTP
+443	            TCP	            0.0.0.0/0	          HTTPS
+
+----------------------------------------------------------------------- 
+
+Security Group 2 — Database Server
+Private EC2 · MongoDB
+
+Port	          Protocol	      Source	              Purpose
+22            	TCP	            Web SG	              SSH through bastion
+27017	          TCP	            Web SG	              MongoDB connections
+
+
+The database will not have SSH or MongoDB ports open to the public internet.
+
+------------------------------------------------------------------------- 
+
+
+6.2 Get a public IP address
+We need a public IP address so SSH to the web server is restricted to your computer.
+
+Run:
+(Invoke-RestMethod -Uri "https://checkip.amazonaws.com").Trim()
+
+<img width="677" height="44" alt="image" src="https://github.com/user-attachments/assets/39c6e7d0-caa4-4115-b27b-f2975c80a960" />
+
+
+Copy your actual result. We'll use it in Terraform as YOUR_PUBLIC_IP/32. The /32 means only that one IPv4 address is allowed.
+
+
+--------------------------------------------------------------------------------- 
+
+6.3 Create security-groups.tf
+Open:
+notepad security-groups.tf 
+
+Paste the following configuration:
+
+# Web Server Security Group
+resource "aws_security_group" "web_sg" {
+  name        = "TravelMemory-Web-SG"
+  description = "Security group for public TravelMemory web server"
+  vpc_id     = aws_vpc.travelmemory_vpc.id
+
+  ingress {
+    description = "SSH from administrator IP"
+    from_port  = 22
+    to_port    = 22
+    protocol   = "tcp"
+    cidr_blocks = ["YOUR_PUBLIC_IP/32"]
+  }
+
+  ingress {
+    description = "HTTP from internet"
+    from_port  = 80
+    to_port    = 80
+    protocol   = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description = "HTTPS from internet"
+    from_port  = 443
+    to_port    = 443
+    protocol   = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Allow outbound traffic"
+    from_port  = 0
+    to_port    = 0
+    protocol   = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name        = "TravelMemory-Web-SG"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+}
+
+# Database Security Group
+resource "aws_security_group" "db_sg" {
+  name        = "TravelMemory-DB-SG"
+  description = "Security group for private MongoDB server"
+  vpc_id     = aws_vpc.travelmemory_vpc.id
+
+  ingress {
+    description     = "SSH only from web server"
+    from_port      = 22
+    to_port        = 22
+    protocol       = "tcp"
+    security_groups = [aws_security_group.web_sg.id]
+  }
+
+  ingress {
+    description     = "MongoDB only from web server"
+    from_port      = 27017
+    to_port        = 27017
+    protocol       = "tcp"
+    security_groups = [aws_security_group.web_sg.id]
+  }
+
+  egress {
+    description = "Allow outbound traffic"
+    from_port  = 0
+    to_port    = 0
+    protocol   = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name        = "TravelMemory-DB-SG"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+  }
+} 
+
+---------------------------- 
+
+6.4 Important edit before validation
+In the file, replace:
+YOUR_PUBLIC_IP/32 with your actual IP
+
+
+6.5 Format and validate
+After saving, run:
+terraform fmt
+terraform validate
+
+<img width="518" height="89" alt="image" src="https://github.com/user-attachments/assets/f2a53626-25cc-45dc-aafa-52b295cf29f7" />
+
+
+----------------------------------------------- 
+
+You have now defined two security groups:
+Security Group	              Purpose                    	Access
+TravelMemory-Web-SG	          Public web/app server	      SSH from your IP, HTTP (80), HTTPS (443)
+TravelMemory-DB-SG	          Private database server	    SSH (22) and MongoDB (27017) only from Web SG
+
+This is an important security design: our MongoDB server will not be directly accessible from the internet.
+
+---------------------------- 
+
+Step 7 – Prepare the EC2 SSH Key Pair
+
+----------------------------------------- 
+
+Before Terraform creates EC2 instances, we need an SSH key pair. This key will allow you to securely connect to your EC2 servers.
 
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+Step 7.1 – Check whether we already have an AWS key pair
+Run this in PowerShell:
+aws ec2 describe-key-pairs --region us-east-1 --query "KeyPairs[*].KeyName" --output table
 
 
 
