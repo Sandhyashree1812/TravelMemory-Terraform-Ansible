@@ -1801,8 +1801,10 @@ Save using Ctrl + S.
 
 ---------------------------- 
 
-Step 10.5.2 — Format and validate outputs
+Step 10.3.2 — Format and validate outputs
+
 Run these two commands:
+
 terraform fmt
 terraform validate
 
@@ -1810,34 +1812,578 @@ terraform validate
 <img width="496" height="80" alt="image" src="https://github.com/user-attachments/assets/a72924d9-e94b-46ac-b8fd-dd282b20da99" />
 
 
+----------------------- 
+
+Step 10.4 — Run Terraform Plan
+
+
+Run: 
+terraform plan  
+
+
+<img width="707" height="428" alt="image" src="https://github.com/user-attachments/assets/67671083-b35a-436c-9d4d-af72525edf07" /> 
+
+
+
+<img width="691" height="401" alt="image" src="https://github.com/user-attachments/assets/943bbb99-6423-4f19-9deb-310cecba89e7" />
+
+
+
+Notes:
+This is a preview only. It will not create, modify, or delete AWS resources. It checks what Terraform intends to provision based on your configuration.
+
+We expect approximately 18 resources to be created, including:
+- VPC and 2 subnets
+- Internet Gateway
+- NAT Gateway and Elastic IP
+- Route tables and associations
+- Security groups
+- IAM role and instance profile
+- 2 EC2 instances (Web and Database)
 
 
 ------------------------ 
 
 
 
+Step 10.5 — Create the AWS infrastructure 
+
+Run:
+terraform apply
+
+<img width="621" height="440" alt="image" src="https://github.com/user-attachments/assets/c6c1812e-3392-4a67-980b-3e8ef420a4f5" />
+
+
+------------------------------ 
+
+Notes:
+All 18 resources were created successfully, including both EC2 instances and the NAT Gateway. No errors occurred.
+
+--------------------------- 
+
+Step 1 — Confirm your infrastructure
+18 AWS resources provisioned
+
+Web server
+- Public IP: 13.220.0.83
+- Instance: i-0440166c0a5c35a3a
+- Public subnet
+  
+  Database server
+- Private IP: 10.0.2.80
+- Instance: i-0f58f163a4431e58f
+- Private subnet — no public IP
+  
+  Networking
+- VPC created
+- Public and private subnets created
+- Internet Gateway created
+- NAT Gateway created
+- Route tables configured
+- Security groups configured
+  
+  IAM
+- EC2 role created
+- Instance profile created
+- SSM policy attached
+
+- ------------------------ 
+
+Step 1 — Check where your key exists
+Run this in PowerShell:
+Test-Path "C:\Users\sandy\.ssh\travelmemory-key.pem" 
+
+
+
+<img width="721" height="27" alt="image" src="https://github.com/user-attachments/assets/129fa554-648c-42b0-bac2-3df56d34bf0e" />
+
+
+
+If it returns True, run:
+ssh -i "C:\Users\sandy\.ssh\travelmemory-key.pem" ubuntu@13.220.0.83
+
+
+<img width="754" height="433" alt="image" src="https://github.com/user-attachments/assets/56c9381d-5394-4da3-b7a0-ee15b1c0919e" />
+
+
+SSH is successful. You are now connected to your AWS EC2 Web Server (Ubuntu 24.04) in your public subnet.
+Our infrastructure is running, so let's move quickly to the Ansible deployment.
+
+=================================================== 
+
+Step 2 — Check your Ansible files
+First, exit the EC2 server:
+exit
+
+
+<img width="437" height="65" alt="image" src="https://github.com/user-attachments/assets/148ecdc0-bd9d-490c-b113-6708fbc3d01c" />
+
+Back in PowerShell, run:
+cd C:\Users\sandy\TravelMemory-Terraform-Ansible
+dir ansible
+dir ansible\playbooks
+
+<img width="480" height="233" alt="image" src="https://github.com/user-attachments/assets/dfacc2cf-504b-446e-a713-5ea7e437f549" />
+
+--------------------------------- 
+
+Step 3 — Open Ubuntu (WSL) and check Ansible
+
+
+From PowerShell, run:
+wsl 
+
+Then inside Ubuntu/WSL, run:
+cd /mnt/c/Users/sandy/TravelMemory-Terraform-Ansible
+ansible --version
+find ansible -type f 
+
+
+
+<img width="674" height="250" alt="image" src="https://github.com/user-attachments/assets/b8cd53eb-54f7-4eb6-8ffc-d9d05c4d578f" />
+
+
+----------------- 
+
+Note:
+Ansible is installed and working in WSL, and your existing ansible folders are empty. We'll create only the files we need.
+Our SSH key is currently on Windows, so first we need to make it accessible securely to Ansible inside WSL.
+
+---------------------------------
+
+Step 4 — Copy your SSH key into WSL
+Run this inside Ubuntu/WSL:
+mkdir -p ~/.ssh
+cp /mnt/c/Users/sandy/.ssh/travelmemory-key.pem ~/.ssh/
+chmod 400 ~/.ssh/travelmemory-key.pem
+ls -l ~/.ssh/travelmemory-key.pem
+
+<img width="671" height="86" alt="image" src="https://github.com/user-attachments/assets/34ce2321-8a37-4734-a966-71f6303c228a" />
+
+
+
+This copies the key into Ubuntu and sets the correct permissions for SSH.
+our SSH key is now correctly copied into WSL with secure permissions (400). We can proceed. 
+
+
+------------------- 
+
+Step 5 — Create the Ansible inventory
+
+From your current WSL terminal,
+
+run:
+nano ansible/inventory.ini
+
+Paste this:
+[web]
+webserver ansible_host=13.220.0.83
+
+[db]
+dbserver ansible_host=10.0.2.80
+
+[all:vars]
+ansible_user=ubuntu
+ansible_ssh_private_key_file=/home/sandhya/.ssh/travelmemory-key.pem
+
+[db:vars]
+ansible_ssh_common_args='-o ProxyJump=ubuntu@13.220.0.83 -o StrictHostKeyChecking=no' 
+
+
+
+Save in Nano:
+1. Ctrl + O → Enter (save)
+2. Ctrl + X (exit)
+
+
+------------------------------- 
+
+
+Then run:
+cat ansible/inventory.ini
+
+
+<img width="610" height="222" alt="image" src="https://github.com/user-attachments/assets/90364108-01b4-4f02-8092-836a6a7901cd" />
+
+
+------------------------- 
+
+let's test Ansible connectivity to the public Web EC2 first.
+
+
+Step 6A — Add the EC2 host key to WSL
+Run these inside WSL:
+ssh-keyscan -H 13.220.0.83 >> ~/.ssh/known_hosts
+
+
+Then run:
+unset SSH_ASKPASS
+ansible web -i ansible/inventory.ini -m ping
+
+
+<img width="809" height="233" alt="image" src="https://github.com/user-attachments/assets/2f7cb2dd-0d27-4884-9f82-a8c5aed884fa" />
+
+
+
+--------------------- 
+
+Next, we'll automate the application deployment.
+Step 7 — Check backend and frontend configuration
+Run this in WSL from the project root:
+ls
+ls backend
+ls frontend
+cat backend/package.json
+
+
+<img width="706" height="368" alt="image" src="https://github.com/user-attachments/assets/a6ae2021-cf4f-45f4-90d3-1c02c2c7bc87" />
+
+-------------------- 
+
+Notes:
+
+We have confirmed your backend is a Node.js/Express app with a valid npm start script. Now we'll deploy it with Ansible.
+
+We'll first automate MongoDB installation on the private DB server, then deploy backend/frontend on the web server. Since your DB is private, Ansible will reach it through the web server (bastion). 
+
+
+--------------------------- 
+
+
+Step 8 — Check the MongoDB and API configuration
+Run this single command in WSL:
+cat backend/conn.js backend/config.js backend/index.js frontend/package.json
+
+
+--------------------------- 
+
+Notes:
+we have the exact configuration. Your backend uses MONGO_URI, runs on port 3001, and your frontend is React.
+
+We'll configure MongoDB on the private EC2 first. One important note: MongoDB must listen on the private interface and the DB security group must allow port 27017 from the web security group—which we already configured in Terraform.
+
+-----------------------------------------------------
+
+
+Step 9A — Create SSH configuration
+
+Back in WSL, copy-paste this entire block:
+
+
+cat > ~/.ssh/config <<'EOF'
+Host webserver
+    HostName 13.220.0.83
+    User ubuntu
+    IdentityFile ~/.ssh/travelmemory-key.pem
+    IdentitiesOnly yes
+    StrictHostKeyChecking no
+
+Host dbserver
+    HostName 10.0.2.80
+    User ubuntu
+    IdentityFile ~/.ssh/travelmemory-key.pem
+    IdentitiesOnly yes
+    StrictHostKeyChecking no
+    ProxyJump webserver
+EOF
+
+chmod 600 ~/.ssh/config 
+
+------------------------ 
+
+Then test the private server:
+Run: ssh dbserver  
+
+If successful, you'll be inside the private DB EC2. 
+
+Type: exit
+
+Then,
+
+Run:
+ansible db -i ansible/inventory.ini -m ping  
+
+if connected, then
+Type: exit
+
+
+<img width="694" height="373" alt="image" src="https://github.com/user-attachments/assets/e33c15c0-6832-485e-981d-e4216b82e264" />
+
+
+----------------------------------------- 
+
+Notes:
+We have successfully connected to the private DB EC2 through the web server using SSH ProxyJump.
+
+Your AWS network design is working exactly as intended:
+- Web server: Public subnet, reachable directly via SSH.
+- DB server: Private subnet, no public IP.
+- SSH ProxyJump: Secure access to DB through the Web server.
+
+----------------------- 
+
+Step 10 — Verify Ansible can reach both servers
+
+
+Run:
+ansible all -i ansible/inventory.ini -m ping 
+
+
+Expected: both webserver and dbserver return pong.
+
+The direct SSH connection to dbserver worked, so the AWS network path and SSH key are fine. 
+
+----------------------- 
+
+
+
+Fix the inventory 
+Open it:
+nano ansible/inventory.ini
+
+Replace everything with: 
+
+[web]
+webserver
+
+[db]
+dbserver
+
+[all:vars]
+ansible_user=ubuntu
+ansible_ssh_private_key_file=/home/sandhya/.ssh/travelmemory-key.pem
+ansible_ssh_common_args='-o IdentitiesOnly=yes -o StrictHostKeyChecking=no'
+
+
+
+-------------------- 
+
+which already has the ProxyJump configured in ~/.ssh/config.
+
+Save (Ctrl+O, Enter, Ctrl+X), 
+
+then run:
+ansible db -i ansible/inventory.ini -m ping -vv
+
+
+<img width="661" height="244" alt="image" src="https://github.com/user-attachments/assets/9a8ad125-85a8-4389-9dee-a84eae12ac14" />
+
+
+
+--------------------------- 
+
+Notes:
+Both servers are now reachable by Ansible.
+
+The DB server returned pong, which means your private-server SSH connection through the Web EC2 jump host is working correctly.
+
+We have now verified:
+-  Web EC2 — Ansible connection works
+- DB EC2 — Ansible connection works through ProxyJump
+- Private DB remains inaccessible directly from the internet
+- Terraform infrastructure — 18 resources deployed
+
+
+-------------------- 
+
+Step 11 — Confirm both hosts together
+Run:
+ansible all -i ansible/inventory.ini -m ping 
+
+You should get SUCCESS and pong for both hosts.
+
+
+<img width="661" height="211" alt="image" src="https://github.com/user-attachments/assets/a9457def-b58c-400b-a5d2-526f125b619f" />
+
+
+Step 12 — Check the frontend API files
+Run:
+cat frontend/src/url.js
+cat frontend/src/api.js
+
+
+
+Step 13 — Check backend environment template
+Run:
+cat backend/.env.example 
+
+
+One quick deployment approach: Ansible installs MongoDB on DB, Node.js and PM2 on Web, then builds React and serves it using Nginx.
+
+
+Step 14 — Create the production backend environment file
+In WSL, run this command to create backend/.env:
+
+cat > backend/.env <<'EOF'
+MONGO_URI=mongodb://10.0.2.80:27017/travelmemory
+PORT=3001
+CORS_ORIGIN=http://13.220.0.83
+UPLOAD_DIR=uploads
+MAX_UPLOAD_MB=5
+TRUST_PROXY=0
+EOF 
+
+-------------------------------- 
 
 
 
 
 
+Step 15 — Create the Ansible deployment playbook
+Run this in WSL from the project root. It creates ansible/playbooks/deploy.yml.
+
+Copy and run this entire block:
+
+python3 - <<'PY'
+from pathlib import Path
+
+p = Path("ansible/playbooks/deploy.yml")
+s = p.read_text()
+
+marker = "    - name: Build React frontend\n"
+new_task = """    - name: Install frontend dependencies
+      command: npm install
+      args:
+        chdir: /opt/travelmemory/frontend
+
+"""
+
+if "Install frontend dependencies" not in s:
+    s = s.replace(marker, new_task + marker)
+
+p.write_text(s)
+print("Frontend dependency installation task added.")
+PY
+
+-------------------------- 
+
+
+Notes:
+Important correction before running it: your security group exposes the website on port 80, not necessarily backend port 3001. We should avoid requiring a publicly open 3001 port.
+
+The frontend will call http://13.220.0.83, and Nginx will proxy API requests internally to port 3001. This is safer and avoids opening an extra port.
+
+------------------------ 
+
+Step 15B — Verify the configuration
+Run:
+grep -A38 "Configure Nginx" ansible/playbooks/deploy.yml
+
+
+<img width="788" height="401" alt="image" src="https://github.com/user-attachments/assets/b19dc76e-633b-427e-bd6d-756cd8a09bf7" />
+
+
+run the syntax check:
+ansible-playbook -i ansible/inventory.ini ansible/playbooks/deploy.yml --syntax-check
+
+
+<img width="818" height="328" alt="image" src="https://github.com/user-attachments/assets/8bce4f58-4365-46c5-a0d2-cd6713aa2a75" />
+
+
+--------------------- 
+
+Notes:
+The Nginx proxy configuration is now correctly in place, and the Ansible syntax check passed.
+
+The deprecation warning for apt_repository is harmless for this assignment—it is not an error and won't prevent deployment.
+
+----------------------------- 
+
+Step 1 — Check SSH connectivity
+Run this in your WSL terminal:
+ssh webserver
 
 
 
+<img width="473" height="32" alt="image" src="https://github.com/user-attachments/assets/cd6f75a9-d978-400d-aed5-197ba489eb8b" />
+
+
+Step 1 — Start both EC2 instances
+
+In the AWS Console:
+1. Go to EC2 → Instances.
+2. Select both instances:
+   - Web Server — public IP 13.220.0.83
+   - DB Server — private IP 10.0.2.80
+3. Click Instance state → Start instance.
+4. Wait until both show Running.
+5. Wait for the Status checks to show 2/2 checks passed.
+
+
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/125c9783-36cf-4f16-9d46-5393eadebd42" />
+
+
+Check if the Public IPv4 address is changed:
+In AWS EC2:
+1. Click TravelMemory-Web-Server.
+2. Click the Details tab (or view the instance details pane).
+3. Find Public IPv4 address.
+
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/2ff84b53-d471-49c0-9fc1-bfe6c763c40a" />
 
 
 
+It is changed.
+New Public IPv4 is: 32.202.163.74
 
 
+Update SSH to the new IP
+In your WSL terminal, run:
+nano ~/.ssh/config
+
+Find the Host webserver section and change:
+HostName 13.220.0.83
 
 
+to:
+HostName 32.202.163.74
 
 
+Keep the rest of the configuration unchanged. Save with Ctrl+O, Enter, and exit with Ctrl+X.
 
 
+Then test:
+ssh webserver
+
+<img width="463" height="332" alt="image" src="https://github.com/user-attachments/assets/60372358-4214-4367-a3c7-f39c8b91f90a" />
 
 
+-------------------------------- 
 
+. Exit the EC2 server
+At the ubuntu@ip-10-0-1-218 prompt, type:
+exit
+
+Once you're back at your WSL project prompt, run this command to update the old public IP in our project configuration:
+sed -i 's/13.220.0.83/32.202.163.74/g' backend/.env ansible/playbooks/deploy.yml
+
+This updates the backend environment and frontend build configuration to use the new IP.
+
+Run: 
+grep -n "32.202.163.74" backend/.env ansible/playbooks/deploy.yml
+
+<img width="744" height="62" alt="image" src="https://github.com/user-attachments/assets/e952a1aa-bde4-4314-b29c-0b9439fcff78" />
+
+. Verify the playbook
+Run:
+ansible-playbook -i ansible/inventory.ini ansible/playbooks/deploy.yml --syntax-check
+
+<img width="875" height="226" alt="image" src="https://github.com/user-attachments/assets/4399adc1-980e-4bb0-ba46-3318d8640dd7" /> 
+
+------------------------------------------------------------------ 
+
+The apt_repository deprecation warning is harmless; no playbook errors.
+
+Run the deployment again
+Execute:
+ansible-playbook -i ansible/inventory.ini ansible/playbooks/deploy.yml
+
+
+Phase 4 — Deploy the MERN application
+
+To make the frontend, backend, and database communicate.
+
+----------------------------- 
 
 
 
