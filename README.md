@@ -785,4 +785,4 @@ Through this project, I gained hands-on experience with:
 **Cloud & DevOps Project**
 
 Built as a hands-on project to practice AWS cloud infrastructure provisioning, automation, configuration management, and MERN application deployment.
->>>>>>> fc79d4c (Deploy TravelMemory using Terraform and Ansible on AWS)
+
