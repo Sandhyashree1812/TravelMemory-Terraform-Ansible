@@ -2376,15 +2376,226 @@ The apt_repository deprecation warning is harmless; no playbook errors.
 
 Run the deployment again
 Execute:
-ansible-playbook -i ansible/inventory.ini ansible/playbooks/deploy.yml
+ansible-playbook -i ansible/inventory.ini ansible/playbooks/deploy.yml 
+
+<img width="951" height="486" alt="image" src="https://github.com/user-attachments/assets/43f683a1-72b8-45bf-9bdf-73e917dc157e" /> 
 
 
-Phase 4 — Deploy the MERN application
 
-To make the frontend, backend, and database communicate.
+<img width="957" height="425" alt="image" src="https://github.com/user-attachments/assets/58f2632f-2c0f-4be1-ba24-cba57774ff99" />
+
+
+
+
+our Ansible deployment has successfully completed without any failures. 
+
+---------------------------------------------------- 
+Phase 4 completed.
+
+Notes:
+Deployment successful
+Both hosts: 0 failed · 0 unreachable
+
+. MongoDB installed & started
+. Backend deployed & dependencies installed
+. PM2 started backend
+. Frontend dependencies installed
+. React production build created
+. Build published to Nginx
+. Nginx configured & restarted  
+. The warning about apt_repository is just a deprecation notice. It did not affect deployment.
+
+---------------------------------------------
+
+
+============================================================== 
+
+Phase 5 — Test the deployed application
+
+============================================= 
+
+
+Before updating GitHub or writing the final README, let's verify that the application is actually accessible. 
+
+Step 5.1 — Test the website
+Open this link in your browser:
+TravelMemory website
+
+http://32.202.163.74
+
+
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/56c2a0cc-e668-40fd-aeab-3acd3147d9a7" />
+
 
 ----------------------------- 
 
+Notes:
+TravelMemory is live on AWS and the frontend is loading successfully.
+
+The screenshot confirms:
+- React frontend loads through Nginx.
+- The TravelMemory homepage is rendered.
+- Public HTTP access works.
+- The production build was deployed successfully.
+- 
+The empty “No memories yet” section is normal for a fresh database—it means there are no travel records displayed yet, not necessarily an application failure.
+
+------------------------------------------------------ 
+
+Phase 5 — Application testing
+Before moving to the README, let's verify the backend too.
+Step 5.1 — Test backend health
+In your WSL terminal (project directory), run:
+curl http://32.202.163.74/health
+
+
+<img width="561" height="27" alt="image" src="https://github.com/user-attachments/assets/3b48f7c6-1eb2-4cd6-ba1f-989456ed5fad" />
+
+
+
+This confirms both:
+- Backend API is responding through the public IP and Nginx proxy.
+- MongoDB connectivity is working — the backend reports db: connected.
+Your MERN deployment is now working end-to-end at the infrastructure/backend connection level.
+
+-------------------------------------------------- 
+
+Notes:
+Phase 5 — Final validation results
+Frontend
+React homepage loads in browser.
+
+Backend
+Health endpoint returns status: ok.
+
+Database
+Backend confirms db: connected.
+
+Networking
+Public HTTP and reverse proxy are functioning.
+
+------------------------------------------------------------- 
+
+================================================================= 
+
+Phase 6 — Update GitHub repository and README
+
+=============================================================== 
+
+
+First step: Let's check which files are changed and whether anything needs to be added to Git.
+
+Run:
+git status
+
+
+<img width="860" height="166" alt="image" src="https://github.com/user-attachments/assets/ac5a5a44-b130-42da-81f7-76d0fd626fa0" />
+
+
+
+Phase 6.1 — Security check before GitHub
+Run this command from your project root:
+cat .gitignore 
+
+<img width="651" height="365" alt="image" src="https://github.com/user-attachments/assets/522a34de-ce9e-4652-81f0-d864a9896b71" />
+
+
+<img width="424" height="348" alt="image" src="https://github.com/user-attachments/assets/02be1971-586f-42cf-8ab8-d4a561e7d324" />
+
+
+
+-------------------------------- 
+
+Step 6.2 — Add additional exclusions
+
+Run this command to append the missing protections:
+cat >> .gitignore <<'EOF'
+
+# Terraform sensitive/local files
+terraform.tfstate.backup
+crash.log
+crash.*.log
+
+# SSH keys and credentials
+id_rsa
+id_rsa.pub
+authorized_keys
+
+# Ansible generated files
+*.retry
+
+# Python cache
+__pycache__/
+*.pyc
+EOF
+
+--------------------------------- 
+
+
+<img width="656" height="213" alt="image" src="https://github.com/user-attachments/assets/4bdda988-6219-4662-a651-7424ca39c10a" />
+
+
+----------------------- 
+
+Then verify the end of the file:
+tail -20 .gitignore
+
+
+<img width="764" height="236" alt="image" src="https://github.com/user-attachments/assets/8ffc6c9f-018e-4618-bd53-d9441869e981" />
+
+.gitignore is updated and verified. 
+
+------------------------------------------ 
+
+Phase 6.3 — Review files before committing
+We should ensure the Terraform and Ansible folders don't contain any generated state or secret files that could be pushed.
+
+Run this command:
+find terraform ansible -type f
+
+
+<img width="776" height="230" alt="image" src="https://github.com/user-attachments/assets/5557bb8a-316f-482b-bd2c-242113225574" />
+
+--------------------------------------------- 
+
+Your Terraform directory contains:
+- .terraform/ — downloaded provider binaries (local cache)
+- terraform/terraform.tfstate — records your actual AWS infrastructure state
+Both are correctly covered by .gitignore, but we should verify Git is ignoring them before staging.
+
+------------------------------------------------------------------- 
+
+Step 6.4 — Verify sensitive files are ignored
+Run this exact command:
+git check-ignore terraform/.terraform terraform/terraform.tfstate
+
+
+<img width="725" height="32" alt="image" src="https://github.com/user-attachments/assets/f5c563e2-6bb0-4cb4-b671-58ee5f2e8c46" />
+
+Both Terraform local files are correctly ignored by Git.
+
+------------------------------------------- 
+
+Then check that your Terraform lock file is not ignored (we want it committed):
+git check-ignore terraform/.terraform.lock.hcl
+
+
+<img width="731" height="116" alt="image" src="https://github.com/user-attachments/assets/d6308862-d8ee-4d1e-8f29-21c0ec8acfce" /> 
+
+No output means terraform/.terraform.lock.hcl is not ignored, so Git can track it.
+
+-------------------------------- 
+
+Your Git protection is now working correctly:
+File	                            Git status
+terraform/.terraform/	            Ignored 
+terraform/terraform.tfstate	      Ignored 
+terraform/.terraform.lock.hcl	    Trackable 
+Terraform .tf files	              Trackable 
+Ansible files	                    Trackable 
+
+
+================================================================ 
 
 
 
@@ -2393,101 +2604,5 @@ To make the frontend, backend, and database communicate.
 
 
 
-============================================================ 
-============================================================
-`.env` file to work with the backend after creating a database in mongodb (see `backend/.env.example`):
-
-```
-MONGO_URI='ENTER_YOUR_URL'
-PORT=3001
-# Frontend origins allowed to call the API (comma separated)
-CORS_ORIGIN=http://localhost:3000
-# Optional
-UPLOAD_DIR=uploads
-MAX_UPLOAD_MB=5
-TRUST_PROXY=0
-```
-
-Data format to be added (dates are `YYYY-MM-DD`):
-
-```json
-{
-    "tripName": "Incredible India",
-    "startDateOfJourney": "2022-03-19",
-    "endDateOfJourney": "2022-03-27",
-    "nameOfHotels":"Hotel Namaste, Backpackers Club",
-    "placesVisited":"Delhi, Kolkata, Chennai, Mumbai",
-    "totalCost": 800000,
-    "tripType": "leisure",
-    "experience": "Lorem Ipsum, Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum,Lorem Ipsum, ",
-    "image": "https://t3.ftcdn.net/jpg/03/04/85/26/360_F_304852693_nSOn9KvUgafgvZ6wM0CNaULYUa7xXBkA.jpg",
-    "shortDescription":"India is a wonderful country with rich culture and good people.",
-    "featured": true
-}
-```
 
 
-For frontend, you need to create `.env` file and put the following content (remember to change it based on your requirements):
-```bash
-REACT_APP_BACKEND_URL=http://localhost:3001
-```
-
-## How to run BE
-
-Note: Make sure you have the .env file already added
-```bash
-cd backend
-npm install
-npm start        # or: npm run dev (auto-reload with nodemon)
-```
-
-## How to run FE
-Note: Make sure you have the .env file already added
-```bash
-cd frontend
-npm install
-npm start
-```
-
-## API
-
-| Method | Path          | Description |
-|--------|---------------|-------------|
-| GET    | `/trip`       | List trips (featured first, newest first). Optional `?featured=true\|false`. The `experience` text is left out of the list. |
-| GET    | `/trip/:id`   | Get one trip. `400` for a malformed id, `404` if it does not exist. |
-| POST   | `/trip`       | Create a trip. Send JSON, or `multipart/form-data` with an optional `image` file. Returns `201` with `{ message, trip }`. |
-| GET    | `/uploads/:file` | Uploaded images. |
-| GET    | `/health`     | `200` when the API and database are up, `503` otherwise. |
-
-Errors are always JSON: `{ "error": "message", "details": { "field": "reason" } }`.
-
-Example upload:
-
-```bash
-curl -F tripName="Kyoto" -F startDateOfJourney=2024-11-02 -F endDateOfJourney=2024-11-09 \
-     -F shortDescription="Temples and maple leaves" -F tripType=backpacking \
-     -F image=@photo.jpg http://localhost:3001/trip
-```
-
-### Upload rules
-- JPEG, PNG, GIF or WEBP only (SVG is rejected). The real file signature is checked, not only the extension/MIME type.
-- Max size `MAX_UPLOAD_MB` (default 5 MB), one file per request.
-- Files get a random name and are served with `X-Content-Type-Options: nosniff`.
-
-### Security measures
-- `helmet` security headers, CORS limited to `CORS_ORIGIN`, rate limiting (stricter on `POST /trip`), 100kb JSON body limit.
-- Input allow-listing and validation (lengths, dates, trip type, cost, http(s)-only image links); NoSQL query sanitising.
-- No internal error details are leaked to clients.
-- Frontend nginx sends CSP, `X-Frame-Options`, `nosniff` and `Referrer-Policy` headers.
-
-## Docker
-
-```bash
-# Backend (uploads are kept in a volume)
-docker build -t travelmemory-be ./backend
-docker run -p 3001:3001 -e MONGO_URI=... -e CORS_ORIGIN=http://localhost -v tm-uploads:/app/uploads travelmemory-be
-
-# Frontend (the backend URL is baked in at build time)
-docker build -t travelmemory-fe --build-arg REACT_APP_BACKEND_URL=http://localhost:3001 ./frontend
-docker run -p 80:80 travelmemory-fe
-```
