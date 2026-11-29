@@ -132,3 +132,35 @@ dist
 
 # Uploaded images
 backend/uploads/
+
+# SSH private keys
+*.pem
+*.key
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.auto.tfvars
+*.plan
+
+# Ansible secrets
+vault_pass.txt
+
+# Terraform sensitive/local files
+terraform.tfstate.backup
+crash.log
+crash.*.log
+
+# SSH keys and credentials
+id_rsa
+id_rsa.pub
+authorized_keys
+
+# Ansible generated files
+*.retry
+
+# Python cache
+__pycache__/
+*.pyc

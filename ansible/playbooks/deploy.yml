@@ -1,0 +1,168 @@
+---
+- name: Install MongoDB on private database server
+  hosts: db
+  become: yes
+  tasks:
+    - name: Install prerequisites
+      apt:
+        name:
+          - gnupg
+          - curl
+        state: present
+        update_cache: yes
+
+    - name: Add MongoDB signing key
+      shell: |
+        curl -fsSL https://pgp.mongodb.com/server-8.0.asc |
+        gpg --dearmor -o /usr/share/keyrings/mongodb-server-8.0.gpg
+      args:
+        creates: /usr/share/keyrings/mongodb-server-8.0.gpg
+
+    - name: Add MongoDB repository
+      apt_repository:
+        repo: "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg ] https://repo.mongodb.org/apt/ubuntu noble/mongodb-org/8.0 multiverse"
+        filename: mongodb-org-8.0
+
+    - name: Install MongoDB
+      apt:
+        name: mongodb-org
+        state: present
+        update_cache: yes
+
+    - name: Allow MongoDB to listen on network interfaces
+      replace:
+        path: /etc/mongod.conf
+        regexp: 'bindIp: 127.0.0.1'
+        replace: 'bindIp: 0.0.0.0'
+
+    - name: Enable and start MongoDB
+      service:
+        name: mongod
+        state: restarted
+        enabled: yes
+
+- name: Deploy TravelMemory backend and frontend on web server
+  hosts: web
+  become: yes
+  tasks:
+    - name: Install Node.js, npm, Nginx
+      apt:
+        name:
+          - nodejs
+          - npm
+          - nginx
+        state: present
+        update_cache: yes
+
+    - name: Install PM2
+      npm:
+        name: pm2
+        global: yes
+        state: present
+
+    - name: Create application directories
+      file:
+        path: /opt/travelmemory
+        state: directory
+        mode: '0755'
+
+    - name: Copy backend files
+      copy:
+        src: ../../backend/
+        dest: /opt/travelmemory/backend/
+        mode: preserve
+
+    - name: Copy backend environment file
+      copy:
+        src: ../../backend/.env
+        dest: /opt/travelmemory/backend/.env
+        mode: '0600'
+
+    - name: Install backend dependencies
+      npm:
+        path: /opt/travelmemory/backend
+        state: present
+
+    - name: Create uploads directory
+      file:
+        path: /opt/travelmemory/backend/uploads
+        state: directory
+        mode: '0755'
+
+    - name: Start backend with PM2
+      shell: |
+        pm2 delete travelmemory-backend || true
+        pm2 start index.js --name travelmemory-backend --cwd /opt/travelmemory/backend
+        pm2 save
+      args:
+        executable: /bin/bash
+
+    - name: Copy frontend files
+      copy:
+        src: ../../frontend/
+        dest: /opt/travelmemory/frontend/
+
+    - name: Install frontend dependencies
+      command: npm install
+      args:
+        chdir: /opt/travelmemory/frontend
+
+    - name: Build React frontend
+      shell: |
+        cd /opt/travelmemory/frontend
+        REACT_APP_BACKEND_URL=http://32.202.163.74 npm run build
+      args:
+        executable: /bin/bash
+
+    - name: Publish frontend build to Nginx
+      copy:
+        src: /opt/travelmemory/frontend/build/
+        dest: /var/www/html/
+        remote_src: yes
+
+    - name: Configure Nginx
+      copy:
+        dest: /etc/nginx/sites-available/travelmemory
+        content: |
+          server {
+              listen 80 default_server;
+              server_name _;
+              root /var/www/html;
+              index index.html;
+
+              location /trip {
+                  proxy_pass http://127.0.0.1:3001;
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+              }
+
+              location /hello {
+                  proxy_pass http://127.0.0.1:3001;
+              }
+
+              location /health {
+                  proxy_pass http://127.0.0.1:3001;
+              }
+
+              location /uploads {
+                  proxy_pass http://127.0.0.1:3001;
+              }
+
+              location / {
+                  try_files $uri $uri/ /index.html;
+              }
+          }
+
+    - name: Enable TravelMemory Nginx configuration
+      shell: |
+        ln -sf /etc/nginx/sites-available/travelmemory /etc/nginx/sites-enabled/travelmemory
+        rm -f /etc/nginx/sites-enabled/default
+        nginx -t
+      args:
+        executable: /bin/bash
+
+    - name: Restart Nginx
+      service:
+        name: nginx
+        state: restarted
+        enabled: yes
