@@ -980,6 +980,7 @@ resource "aws_route_table_association" "private_association" {
 
 Save and close Notepad. 
 
+
   <img width="529" height="25" alt="image" src="https://github.com/user-attachments/assets/ead3f14b-80da-4637-984d-681611cf53f8" />
 
 
@@ -1253,7 +1254,8 @@ terraform validate
 
 ----------------------------------------------- 
 
-You have now defined two security groups:
+We have now defined two security groups:
+
 Security Group	              Purpose                    	Access
 TravelMemory-Web-SG	          Public web/app server	      SSH from your IP, HTTP (80), HTTPS (443)
 TravelMemory-DB-SG	          Private database server	    SSH (22) and MongoDB (27017) only from Web SG
@@ -1269,7 +1271,6 @@ Phase 3 - Step 7 – Prepare the EC2 SSH Key Pair
 The SSH key pair allows us to securely log in to our EC2 instances later. We'll use it for the public Web Server and, through the Web Server, the private Database Server.
 
 Before Terraform creates EC2 instances, we need an SSH key pair. This key will allow you to securely connect to your EC2 servers.
-
 
 
 Step 7.1 — Create a dedicated Terraform IAM user
@@ -1410,11 +1411,419 @@ travelmemory-key.pub	                    Public key — safe to register with AW
 The private key stays on your computer. We only import the public key into AWS.
 
 2. Verify the existing key pair
-Run this exact command in PowerShell:
+Run :
 aws ec2 describe-key-pairs --key-names travelmemory-key --region us-east-1 --profile travelmemory --output table
 
 
 <img width="675" height="213" alt="image" src="https://github.com/user-attachments/assets/4ffd53fb-5478-4b6a-a55c-f63d44452826" />
+
+
+------------------------------------------ 
+
+Step 8 — SSH key security verification 
+
+------------------------------------------ 
+
+We will verify 4 things:
+1. Private key exists in the correct location.
+2. Public key exists.
+3. Git is ignoring private key files.
+4. Terraform sensitive files are excluded from Git.
+
+-------------------------------------------------------
+
+Step 8.1 — Verify the private key and public key exist
+Run this in PowerShell:
+Test-Path "C:\Users\sandy\.ssh\travelmemory-key.pem"
+
+Then Run:
+Test-Path "C:\Users\sandy\.ssh\travelmemory-key.pub"
+
+
+<img width="626" height="80" alt="image" src="https://github.com/user-attachments/assets/5e4da27d-97e3-42b2-aee0-79c8c771dd63" />
+
+
+------------------------------------------------------------------ 
+
+
+File	                                                      Result
+travelmemory-key.pem (private key)	                         Exists
+travelmemory-key.pub (public key)	                           Exists
+
+The SSH key files are present in the expected location.
+
+
+---------------------------------------- 
+
+Step 8.2 — Verify .gitignore protects key files
+Now let's verify Git's ignore rules.
+
+Run:
+Get-Content .gitignore | Select-String -Pattern "\.pem|\.key|tfstate|tfvars|vault_pass"
+
+This should show the rules that protect SSH keys, Terraform state, variable files, and Ansible secrets.
+
+<img width="670" height="190" alt="image" src="https://github.com/user-attachments/assets/94871db2-ee2f-4363-a48a-96b749fdf4f2" />
+
+
+------------------------------------ 
+
+our .gitignore contains all the important security exclusion patterns. 
+
+Rule	                            Purpose	                                Result
+
+*.pem                            	Excludes SSH private key files	        True
+*.key	                            Excludes key files	                    True
+*.tfstate	                        Excludes Terraform state	              True
+*.tfstate.*	                      Excludes state-related files	          True
+*.tfvars	                        Excludes variable files with values	    True
+*.auto.tfvars	                    Excludes auto-loaded variable files	    True
+vault_pass.txt	                  Excludes Ansible Vault password file	  True
+
+These rules help prevent sensitive files from accidentally being uploaded to GitHub.
+
+----------------------------------------------------------- 
+
+Step 8.3 — Test the ignore rules themselves
+Now let's confirm Git actually recognizes these files as ignored, not just that the rules exist.
+
+Run:
+git check-ignore -v test.pem test.key terraform/terraform.tfvars terraform/test.tfstate vault_pass.txt
+
+
+<img width="675" height="111" alt="image" src="https://github.com/user-attachments/assets/bf0c0c6c-017e-4b5b-ae44-9dc2c21ffb39" />
+
+
+
+We are using test filenames only—no real secrets or keys are involved.
+Expected: Git should display the matching .gitignore rule for each file.
+
+----------------------------------------------------------------------------------- 
+
+Ignore rules test passed
+Test file	                                Matching rule	                            Status
+test.pem	                                *.pem	                                    Ignored
+test.key	                                *.key	                                    Ignored
+terraform/terraform.tfvars	              *.tfvars	                                Ignored
+terraform/test.tfstate	                  *.tfstate	                                Ignored
+vault_pass.txt	                          vault_pass.txt	                          Ignored 
+
+
+----------------------------------------------------------- 
+
+Step 8.4 — Final check for accidentally tracked sensitive files
+Even when .gitignore is correct, we must check whether any sensitive files were already tracked by Git.
+
+Run these two commands:
+git status
+git ls-files "*.pem" "*.key" "*.tfstate" "*.tfvars" "vault_pass.txt"
+
+
+<img width="677" height="225" alt="image" src="https://github.com/user-attachments/assets/20d12bc5-ca17-4b22-9494-13cb1aa3183d" />
+
+
+Git is not currently tracking any files
+
+---------------------------------------------------------------------------------- 
+
+
+Step 9 — Configure the Ubuntu AMI lookup
+
+The ami.tf file tells Terraform to find the latest suitable Ubuntu 24.04 server image in AWS. This avoids hardcoding an AMI ID that can change by region.
+
+Now we continue in sequence. Go to the Terraform directory:
+cd C:\Users\sandy\TravelMemory-Terraform-Ansible\terraform
+
+9.1 Create ami.tf
+You are currently inside the terraform directory, so run:
+code ami.tf
+
+
+A new blank file will open in VS Code. Paste the following code:
+
+data "aws_ami" "ubuntu" {
+  most_recent = true
+  owners      = ["099720109477"]
+
+  filter {
+    name   = "name"
+    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
+  }
+
+  filter {
+    name   = "architecture"
+    values = ["x86_64"]
+  }
+
+  filter {
+    name   = "virtualization-type"
+    values = ["hvm"]
+  }
+}
+
+
+ ---------------------------------- 
+ 
+ Save the file using Ctrl + S. 
+
+----------------------------------- 
+
+Notes:
+What this configuration does
+
+Configuration	                                              Purpose
+aws_ami	                                                  Queries AWS for an AMI
+most_recent = true	                                      Selects the newest matching image
+owners = ["099720109477"]	                                Restricts results to Canonical (Ubuntu's publisher)
+ubuntu-noble-24.04	                                      Ubuntu 24.04 LTS
+x86_64	64-bit                                            Intel/AMD architecture
+hvm	                                                      Hardware virtual machine virtualization type
+
+--------------------------------
+
+Step 10 — Check our existing Terraform files
+let's see what Terraform files we already have, to avoid duplicates.
+
+Run this from your current terraform directory:
+Get-ChildItem -Name
+
+<img width="572" height="248" alt="image" src="https://github.com/user-attachments/assets/a8e91d59-b722-4dc8-88d1-3a8024db70ab" />
+
+
+
+This is the list all Terraform files currently present.
+
+========================= 
+
+
+Step 10.1 — Verify your current public IP
+Run this in PowerShell:
+(Invoke-RestMethod -Uri "https://checkip.amazonaws.com").Trim()
+
+Compare it with the IP currently configured in security-groups.tf: 
+
+If they match → SSH access is configured for your current IP.
+If they differ → we'll update the rule before deploying. 
+
+
+<img width="678" height="43" alt="image" src="https://github.com/user-attachments/assets/6209db64-0842-4619-ba25-95bcaaab839f" />
+
+
+
+Output shows that our current public IP has changed, so the existing SSH rule is outdated. We should update it before deploying, otherwise SSH access to the Web EC2 may fail.
+
+Step 10.1.2 — Update the SSH allowed IP
+1. Get your current IP 
+Run:
+(Invoke-RestMethod -Uri "https://checkip.amazonaws.com").Trim()
+
+Copy the IP displayed on your screen.
+
+2. Open security-groups.tf
+code security-groups.tf
+
+Find this line inside the Web Server Security Group, under the SSH ingress rule:
+cidr_blocks = ["183.83.231.41/32"] 
+
+Replace the old IP with your new IP, keeping /32 at the end. 
+Save with Ctrl + S.
+
+3. Verify the change
+Run:
+Get-Content security-groups.tf
+
+Check that only the Web SG's SSH rule has your new IP, and that the database rules remain unchanged.
+
+
+
+Security Groups verification:
+run:
+Select-String -Path security-groups.tf -Pattern 'SSH from administrator IP' -Context 0,5
+
+
+
+Run:
+terraform fmt
+terraform validate
+
+<img width="684" height="221" alt="image" src="https://github.com/user-attachments/assets/e9993b34-47a1-4065-8c6e-ef17a55d4b23" />
+
+
+---------------------------- 
+
+Notes:
+We have verified all the below:
+
+. SSH restricted to your public IP (/32)
+. HTTP and HTTPS accessible publicly
+. MongoDB port 27017 restricted to the Web Security Group
+. Database SSH restricted to the Web Security Group
+. terraform fmt successful
+. terraform validate successful
+
+---------------------------------------------------------
+
+Next: Step 10.2 — Create the EC2 configuration
+We'll now create ec2.tf for our two instances:
+- Web Server EC2: public subnet, public IP, hosts the TravelMemory application.
+- Database EC2: private subnet, no public IP, hosts MongoDB.
+
+Step 10.2.1 — Create ec2.tf
+In your current PowerShell directory (terraform), 
+
+run:
+code ec2.tf
+
+A new blank file will open. Paste the following configuration:
+
+# Public Web Server
+resource "aws_instance" "web_server" {
+  ami                    = data.aws_ami.ubuntu.id
+  instance_type           = "t3.micro"
+  subnet_id               = aws_subnet.public_subnet.id
+  vpc_security_group_ids  = [aws_security_group.web_sg.id]
+  key_name               = "travelmemory-key"
+  iam_instance_profile   = aws_iam_instance_profile.ec2_profile.name
+  associate_public_ip_address = true
+
+  root_block_device {
+    volume_size = 12
+    volume_type = "gp3"
+  }
+
+  tags = {
+    Name        = "TravelMemory-Web-Server"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+    Role        = "Web"
+  }
+}
+
+# Private Database Server
+resource "aws_instance" "db_server" {
+  ami                    = data.aws_ami.ubuntu.id
+  instance_type           = "t3.micro"
+  subnet_id               = aws_subnet.private_subnet.id
+  vpc_security_group_ids  = [aws_security_group.db_sg.id]
+  key_name               = "travelmemory-key"
+  iam_instance_profile   = aws_iam_instance_profile.ec2_profile.name
+  associate_public_ip_address = false
+
+  root_block_device {
+    volume_size = 12
+    volume_type = "gp3"
+  }
+
+  tags = {
+    Name        = "TravelMemory-DB-Server"
+    Environment = "Dev"
+    Project     = "TravelMemory"
+    Role        = "Database"
+  }
+} 
+
+
+Save the file with Ctrl + S. 
+
+----------------------------------- 
+
+Notes:
+
+What this does:
+- Creates 2 Ubuntu EC2 instances using the AMI lookup we configured.
+- t3.micro keeps compute size small.
+- Web server gets a public IP; DB server stays private.
+- Both use your SSH key and IAM instance profile.
+- 12 GB gp3 root volumes per instance.
+
+
+
+EC2 configuration review
+
+Setting	                              Web server	                                Database server
+Instance type	                        t3.micro	                                  t3.micro
+Subnet	                              Public	                                    Private
+Public IP	                            Enabled	                                    Disabled
+Security Group	                      Web SG	                                    DB SG
+SSH key	                              travelmemory-key	                          travelmemory-key
+IAM profile	                          TravelMemory EC2 profile	                  TravelMemory EC2 profile
+Root disk	                            12 GB gp3	                                  12 GB gp3
+
+
+
+The architecture is correct for our intended design: the application server is internet-facing, while the database server has no public IP.
+
+---------------------------------------------- 
+
+Step 10.2.2 — Format and validate
+Run these commands in your Terraform directory:
+terraform fmt
+terraform validate
+
+<img width="536" height="144" alt="image" src="https://github.com/user-attachments/assets/73eef5e4-bdee-4bfe-ae30-a50b47429a03" />
+
+
+
+Step 10.3 — Create outputs.tf
+Terraform outputs let us retrieve important information after deployment—especially the public IP of the Web Server and private IP of the Database Server.
+
+
+10.3.1 Create the file
+Run:
+code outputs.tf
+
+
+Paste this configuration:
+
+output "web_server_public_ip" {
+  description = "Public IP address of TravelMemory web server"
+  value       = aws_instance.web_server.public_ip
+}
+
+output "web_server_public_dns" {
+  description = "Public DNS of TravelMemory web server"
+  value       = aws_instance.web_server.public_dns
+}
+
+output "db_server_private_ip" {
+  description = "Private IP address of MongoDB server"
+  value       = aws_instance.db_server.private_ip
+}
+
+output "vpc_id" {
+  description = "TravelMemory VPC ID"
+  value       = aws_vpc.travelmemory_vpc.id
+}
+
+
+
+Save using Ctrl + S.
+
+---------------------------- 
+
+Step 10.5.2 — Format and validate outputs
+Run these two commands:
+terraform fmt
+terraform validate
+
+
+<img width="496" height="80" alt="image" src="https://github.com/user-attachments/assets/a72924d9-e94b-46ac-b8fd-dd282b20da99" />
+
+
+
+
+------------------------ 
+
+
+
+
+
+
+
+
+
+
+
 
 
 
