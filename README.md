@@ -1262,18 +1262,177 @@ This is an important security design: our MongoDB server will not be directly ac
 
 ---------------------------- 
 
-Step 7 – Prepare the EC2 SSH Key Pair
+Phase 3 - Step 7 – Prepare the EC2 SSH Key Pair
 
 ----------------------------------------- 
+
+The SSH key pair allows us to securely log in to our EC2 instances later. We'll use it for the public Web Server and, through the Web Server, the private Database Server.
 
 Before Terraform creates EC2 instances, we need an SSH key pair. This key will allow you to securely connect to your EC2 servers.
 
 
 
+Step 7.1 — Create a dedicated Terraform IAM user
 
-Step 7.1 – Check whether we already have an AWS key pair
-Run this in PowerShell:
-aws ec2 describe-key-pairs --region us-east-1 --query "KeyPairs[*].KeyName" --output table
+
+1. Go to IAM → Users
+Click Create user.
+
+2. User name
+Enter: travelmemory-terraform
+Click Next.
+
+3. Set permissions
+Select Attach policies directly.
+
+Search for and select: AdministratorAccess
+Click Next, review, and Create user.
+
+
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/11295b2c-e1ff-4dd3-bb5c-856553e8d6b1" />
+
+
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/2e8e1f5c-35b3-40d7-9c17-c41efd1c264f" />
+
+
+4. Create an access key
+After the user is created:
+1. Open travelmemory-terraform.
+2. Go to Security credentials.
+3. Scroll to Access keys. 
+4. Click Create access key.
+5. Select Command Line Interface (CLI).
+6. Acknowledge the warning/recommendation.
+7. Continue and create the key.
+8. Save the access key ID and secret access key securely.
+
+
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/f636e930-90fd-4832-9a0c-89e2275a0989" />
+
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/8d0f8eba-de06-4417-986c-e012e40cbd5e" />
+
+
+
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/6fd276ed-23cd-4646-aea2-388f59ea887d" />
+
+
+
+Step 7.2 — Configure the AWS CLI profile
+
+We are creating a separate AWS CLI profile named travelmemory for this assignment. 
+
+Step 1 — Open PowerShell
+
+Run:
+aws configure --profile travelmemory 
+
+Step 2 — Enter the credentials
+AWS will prompt you one field at a time:
+
+AWS Access Key ID: Enter the Access Key ID of the new travelmemory- 
+terraform IAM user
+
+AWS Secret Access Key: Enter the Secret Access Key corresponding to that access key.
+
+Default region name: us-east-1
+
+Default output format: json
+
+
+
+<img width="683" height="129" alt="image" src="https://github.com/user-attachments/assets/f3c7af0d-f4cc-41b1-abd6-87a1b5d06021" />
+
+
+
+Step 3 — Verify the new profile
+After configuration finishes, run:
+aws sts get-caller-identity --profile travelmemory 
+
+
+Step 4 — Verify the region
+Run:
+aws configure get region --profile travelmemory
+
+
+<img width="612" height="138" alt="image" src="https://github.com/user-attachments/assets/55559db7-83dc-41fc-860b-fbeb0f8a5a77" />
+
+
+
+Step 5 — Verify permissions to EC2
+Run:
+aws ec2 describe-key-pairs --region us-east-1 --profile travelmemory --output table
+
+
+
+<img width="672" height="232" alt="image" src="https://github.com/user-attachments/assets/8b237118-e6b9-42fd-9e49-06840c95a0e0" />
+
+It returned an empty key-pairs table, which is expected because we haven't created/imported our key pair into this profile yet.
+
+
+
+Step 6 - Import your existing SSH key into AWS
+
+We already have the private key saved locally:
+C:\Users\sandy\.ssh\travelmemory-key.pem
+We'll import the public key corresponding to the downloaded travelmemory-key.pem into AWS rather than generate another key.
+
+------------------------------------------------------- 
+
+Notes:
+AWS needs the public key to register an EC2 key pair. We will derive that public key from your private .pem file locally. Your private key stays on your computer.
+
+---------------------------------------------------- 
+
+1. Generate the public key file
+In PowerShell, run:
+ssh-keygen -y -f "C:\Users\sandy\.ssh\travelmemory-key.pem" > "C:\Users\sandy\.ssh\travelmemory-key.pub"
+This extracts the public key from your existing private key.
+
+2. Verify the file exists
+Get-Item "C:\Users\sandy\.ssh\travelmemory-key.pub"
+
+<img width="697" height="198" alt="image" src="https://github.com/user-attachments/assets/3b1f0c50-505b-436d-8fc8-4be10bc97e66" />
+
+
+-------------------------------- 
+
+Notes:
+
+The public key file was successfully generated:
+
+C:\Users\sandy\.ssh\travelmemory-key.pub
+
+This means we have both files now:
+File	                                    Purpose
+travelmemory-key.pem	                    Private key — used by you to SSH into EC2; never share it
+travelmemory-key.pub	                    Public key — safe to register with AWS
+
+The private key stays on your computer. We only import the public key into AWS.
+
+2. Verify the existing key pair
+Run this exact command in PowerShell:
+aws ec2 describe-key-pairs --key-names travelmemory-key --region us-east-1 --profile travelmemory --output table
+
+
+<img width="675" height="213" alt="image" src="https://github.com/user-attachments/assets/4ffd53fb-5478-4b6a-a55c-f63d44452826" />
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
